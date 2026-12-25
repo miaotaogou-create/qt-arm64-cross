@@ -105,7 +105,7 @@ class _AdvToggleBtn(QFrame):
 
 
 class AdvancedOptionsPanel(QWidget):
-    """顶部三复选框 + 高级选项折叠：编译模式 / ccache。"""
+    """默认只露「高级选项」按钮；打包/FFmpeg/清理/模式/ccache 都收在折叠里。"""
 
     bundle_changed = Signal(bool)
     ffmpeg_changed = Signal(bool)
@@ -133,26 +133,14 @@ class AdvancedOptionsPanel(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(10)
 
+        # 主界面只留开关；选项全部进折叠，避免日常干扰
         top = QHBoxLayout()
         top.setContentsMargins(0, 0, 0, 0)
         top.setSpacing(16)
-
-        self.chk_bundle = QCheckBox("生成运行独立打包 (.tar.gz)")
-        self.chk_bundle.setChecked(do_bundle)
-        self.chk_bundle.toggled.connect(self.bundle_changed.emit)
-        top.addWidget(self.chk_bundle)
-
-        self.chk_ffmpeg = QCheckBox("附加 FFmpeg 多媒体依赖")
-        self.chk_ffmpeg.setChecked(use_ffmpeg)
-        self.chk_ffmpeg.toggled.connect(self.ffmpeg_changed.emit)
-        top.addWidget(self.chk_ffmpeg)
-
-        self.chk_clean = QCheckBox("编译前全量清理 (make clean)")
-        self.chk_clean.setChecked(do_clean)
-        self.chk_clean.toggled.connect(self.clean_changed.emit)
-        top.addWidget(self.chk_clean)
-        top.addStretch(1)
-
+        tip = QLabel("默认：Release + 生成运行包。特殊工程再展开高级。")
+        tip.setObjectName("AdvSectionLabel")
+        tip.setWordWrap(True)
+        top.addWidget(tip, 1)
         self._toggle = _AdvToggleBtn()
         self._toggle.clicked.connect(self.toggle_panel)
         top.addWidget(self._toggle)
@@ -161,22 +149,41 @@ class AdvancedOptionsPanel(QWidget):
         self.panel_frame = QFrame()
         self.panel_frame.setObjectName("AdvPanelFrame")
         self.panel_frame.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        panel = QHBoxLayout(self.panel_frame)
+        panel = QVBoxLayout(self.panel_frame)
         panel.setContentsMargins(20, 14, 20, 14)
-        panel.setSpacing(32)
+        panel.setSpacing(14)
+
+        opts = QHBoxLayout()
+        opts.setSpacing(16)
+        self.chk_bundle = QCheckBox("生成运行包 (.tar.gz)")
+        self.chk_bundle.setChecked(do_bundle)
+        self.chk_bundle.toggled.connect(self.bundle_changed.emit)
+        opts.addWidget(self.chk_bundle)
+        self.chk_ffmpeg = QCheckBox("附加 FFmpeg（如 app_mast）")
+        self.chk_ffmpeg.setChecked(use_ffmpeg)
+        self.chk_ffmpeg.toggled.connect(self.ffmpeg_changed.emit)
+        opts.addWidget(self.chk_ffmpeg)
+        self.chk_clean = QCheckBox("全量清理后再编")
+        self.chk_clean.setChecked(do_clean)
+        self.chk_clean.toggled.connect(self.clean_changed.emit)
+        opts.addWidget(self.chk_clean)
+        opts.addStretch(1)
+        panel.addLayout(opts)
+
+        row2 = QHBoxLayout()
+        row2.setSpacing(32)
 
         mode_col = QVBoxLayout()
         mode_col.setSpacing(8)
-        lbl_mode = QLabel("编译模式 (Build Mode):")
+        lbl_mode = QLabel("编译模式")
         lbl_mode.setObjectName("AdvSectionLabel")
         mode_col.addWidget(lbl_mode)
-
         mode_row = QHBoxLayout()
         mode_row.setSpacing(8)
-        self.btn_release = QPushButton("Release (O2 优化)")
+        self.btn_release = QPushButton("Release")
         self.btn_release.setCheckable(True)
         self.btn_release.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_debug = QPushButton("Debug (带符号)")
+        self.btn_debug = QPushButton("Debug")
         self.btn_debug.setCheckable(True)
         self.btn_debug.setCursor(Qt.CursorShape.PointingHandCursor)
         self._mode_group = QButtonGroup(self)
@@ -188,19 +195,20 @@ class AdvancedOptionsPanel(QWidget):
         mode_row.addWidget(self.btn_debug)
         mode_row.addStretch(1)
         mode_col.addLayout(mode_row)
-        panel.addLayout(mode_col)
+        row2.addLayout(mode_col)
 
         cc_col = QVBoxLayout()
         cc_col.setSpacing(8)
-        lbl_cc = QLabel("CCACHE 缓存加速:")
+        lbl_cc = QLabel("加速")
         lbl_cc.setObjectName("AdvSectionLabel")
         cc_col.addWidget(lbl_cc)
-        self.chk_ccache = QCheckBox("启用 ccache 增量加速编译 (缩短 60% 构筑时间)")
+        self.chk_ccache = QCheckBox("启用 ccache")
         self.chk_ccache.setChecked(use_ccache)
         self.chk_ccache.toggled.connect(self.ccache_changed.emit)
         cc_col.addWidget(self.chk_ccache)
         cc_col.addStretch(1)
-        panel.addLayout(cc_col, 1)
+        row2.addLayout(cc_col, 1)
+        panel.addLayout(row2)
 
         root.addWidget(self.panel_frame)
 

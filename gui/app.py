@@ -456,11 +456,10 @@ class MainWindow(QMainWindow):
             self._fill_share_from_project()
         self._set_http_dot(False)
 
-        # 记住上次检测结果：已就绪则直达交叉编译页，不再每次启动跑 WSL 检测
+        # 日常主页就是交叉编译；环境未就绪时点按钮会引导去准备
         remembered = bool(self._cfg.get("env_ready", False))
         self._apply_env_ready(remembered)
-        if remembered:
-            self._select_step(1)
+        self._select_step(1)
 
         QTimer.singleShot(600, self._maybe_resume_pending_import)
         QTimer.singleShot(200, self._refresh_eth_list)
@@ -529,10 +528,11 @@ class MainWindow(QMainWindow):
         lay.setSpacing(6)
         self._step_cards: list[QFrame] = []
         self._step_num_lbls: list[CheckAwareLabel] = []
+        # 日常主线是「交叉编译」；环境/共享是首次与交付辅助
         specs = [
-            ("1", "环境管理", "WSL2 交叉编译链检测与配置"),
-            ("2", "交叉编译", "Qt工程加载、参数设定与构建日志"),
-            ("3", "部署与共享", "HTTP 文件极速分发与多网卡 IP"),
+            ("1", "准备环境", "首次导入 WSL 交叉环境包"),
+            ("2", "交叉编译", "选工程目录，一键出 ARM64 包"),
+            ("3", "共享产物", "可选：HTTP 发给客户机"),
         ]
         for i, (num, name, desc) in enumerate(specs):
             card = QFrame()
@@ -594,11 +594,11 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "_flow_hint_val"):
             return
         if self._current_step == 0:
-            tip = "已完成 WSL 工具链预检 → 随时可编译" if self._env_ready else "请先导入 / 检测环境包"
+            tip = "环境就绪 → 去交叉编译" if self._env_ready else "点「一键导入环境包」完成首次准备"
         elif self._current_step == 1:
-            tip = "工程已装载 → 点击开始交叉编译"
+            tip = "选源码目录 → 交叉编译并打包" if self._env_ready else "环境未就绪时请先去「准备环境」"
         else:
-            tip = "HTTP 共享运行中" if self._share.running else "服务器就绪，一键启动板端共享"
+            tip = "共享运行中" if self._share.running else "编完后可在此把产物目录共享给客户机"
         self._flow_hint_val.setText(tip)
 
     def _select_step(self, idx: int) -> None:
@@ -741,7 +741,7 @@ class MainWindow(QMainWindow):
         self._btn_redetect = det_wrap
 
         self._btn_go_compile = HeroPillBtn("HeroPrimary")
-        self._go_text = QLabel("前往「2 交叉编译」")
+        self._go_text = QLabel("去交叉编译")
         self._go_text.setStyleSheet(
             "background:transparent; border:none; color:#FFFFFF; font-size:12px; font-weight:600;"
         )
@@ -984,12 +984,12 @@ class MainWindow(QMainWindow):
         head.setSpacing(8)
         head.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         head.addWidget(FileCodeIcon(20, "#14B8A6"), 0, Qt.AlignmentFlag.AlignVCenter)
-        ht = QLabel("Qt 工程路径与构建参数配置")
+        ht = QLabel("选源码目录，一键出包")
         ht.setObjectName("CardHeadTitle")
         head.addWidget(ht, 0, Qt.AlignmentFlag.AlignVCenter)
         head.addStretch(1)
 
-        recent_lbl = QLabel("最近工程:")
+        recent_lbl = QLabel("最近:")
         recent_lbl.setObjectName("RecentLabel")
         head.addWidget(recent_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
 
@@ -1051,13 +1051,13 @@ class MainWindow(QMainWindow):
                 b.setToolTip(tip)
             return b
 
-        # 工程目录
+        # 工程目录（日常唯一必填）
         r0 = QHBoxLayout()
         r0.setSpacing(10)
-        r0.addWidget(_c_label("工程目录 (Project):"))
+        r0.addWidget(_c_label("源码目录:"))
         self._proj_path_field = PathInputField(
             self._project,
-            placeholder=r"选择 Qt 工程目录…",
+            placeholder=r"选择含 .pro 或 CMakeLists.txt 的工程目录…",
             folder_color="#F59E0B",
         )
         self.ed_project = self._proj_path_field.ed
@@ -1069,10 +1069,12 @@ class MainWindow(QMainWindow):
         r0.addWidget(b_bp)
         cfg.addLayout(r0)
 
-        # 构建文件
-        r1 = QHBoxLayout()
+        # 多个构建文件时才显示；单个自动选中并隐藏
+        self._build_row = QWidget()
+        r1 = QHBoxLayout(self._build_row)
+        r1.setContentsMargins(0, 0, 0, 0)
         r1.setSpacing(10)
-        r1.addWidget(_c_label("构建文件 (Build File):"))
+        r1.addWidget(_c_label("构建文件:"))
         self.build_combo = QComboBox()
         self.build_combo.setObjectName("CompileFieldCombo")
         self.build_combo.setEditable(True)
@@ -1086,15 +1088,18 @@ class MainWindow(QMainWindow):
         b_ref = _side_btn(icon="refresh", tip="刷新构建文件列表")
         b_ref.clicked.connect(self._refresh_build_files)
         r1.addWidget(b_ref)
-        cfg.addLayout(r1)
+        self._build_row.setVisible(False)
+        cfg.addWidget(self._build_row)
 
-        # 产物目录
-        r2 = QHBoxLayout()
+        # 产物目录进高级区外的可选项：默认隐藏，展开高级时一并露出
+        self._out_row = QWidget()
+        r2 = QHBoxLayout(self._out_row)
+        r2.setContentsMargins(0, 0, 0, 0)
         r2.setSpacing(10)
-        r2.addWidget(_c_label("产物目录 (Output):"))
+        r2.addWidget(_c_label("产物目录:"))
         self._out_path_field = PathInputField(
             self._out_dir,
-            placeholder=r"留空则用工程下 dist/…",
+            placeholder=r"留空则用工程下 dist/arm64-kylin/…",
             folder_color="#14B8A6",
         )
         self.ed_out_dir = self._out_path_field.ed
@@ -1104,11 +1109,13 @@ class MainWindow(QMainWindow):
         b_bo = _side_btn("浏览...")
         b_bo.clicked.connect(self._browse_out_dir)
         r2.addWidget(b_bo)
-        cfg.addLayout(r2)
+        self._out_row.setVisible(False)
+        cfg.addWidget(self._out_row)
 
         cfg.addWidget(hline(bright=True))
 
-        # 选项 + 高级折叠：按参考组件（薄荷绿切换钮 / 模式+ccache）
+        # 高级默认收起：日常不打扰；默认生成运行包
+        self._do_bundle = bool(self._cfg.get("do_bundle", True))
         self._adv_panel = AdvancedOptionsPanel(
             do_bundle=self._do_bundle,
             use_ffmpeg=self._use_ffmpeg,
@@ -1140,7 +1147,7 @@ class MainWindow(QMainWindow):
         self._compile_config = config
         outer.addWidget(config)
 
-        # —— 操作栏独立卡片（对齐参考 ActionBar）——
+        # —— 操作栏：一键出包为主 ——
         action = QFrame()
         action.setObjectName("ActionBar")
         action.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
@@ -1148,11 +1155,12 @@ class MainWindow(QMainWindow):
         btn_row.setContentsMargins(14, 10, 14, 10)
         btn_row.setSpacing(10)
 
-        self._btn_build = QPushButton("开始交叉编译 (aarch64)")
+        self._btn_build = QPushButton("交叉编译并打包")
         self._btn_build.setObjectName("BtnStartBuild")
         self._btn_build.setIcon(make_svg_icon("play_solid", "#FFFFFF", 16))
         self._btn_build.setIconSize(QSize(16, 16))
         self._btn_build.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._btn_build.setToolTip("交叉编译 aarch64，并生成可拷贝的运行包")
         self._btn_build.clicked.connect(self._on_build)
         self._track_action(self._btn_build)
         btn_row.addWidget(self._btn_build)
@@ -1197,9 +1205,8 @@ class MainWindow(QMainWindow):
         self._console = BuildLogConsoleCard()
         self._compile_progress = self._console.progress_bar
         self.log = self._console.editor
-        self._console.append_line("[INFO] 交叉编译控制台已就绪…")
-        self._console.append_line("[INFO] 目标架构: aarch64-linux-gnu (GCC 9.4.0 / Qt 5.14.2)")
-        self._console.append_line("[INFO] 等待开始编译指令…")
+        self._console.append_line("[INFO] 就绪：选择源码目录后点「交叉编译并打包」")
+        self._console.append_line("[INFO] 目标: aarch64 / glibc≤2.31 / Qt 5.14.2（WSL Ubuntu-20.04）")
         outer.addWidget(self._console)
         outer.addStretch(1)
 
@@ -1254,7 +1261,9 @@ class MainWindow(QMainWindow):
 
     def _on_adv_expanded(self, expanded: bool) -> None:
         self._advanced_open = bool(expanded)
-        # 整页可滚，只需刷新几何；不再 setFixedHeight
+        # 产物目录只在高级展开时露出，日常默认工程下 dist/
+        if hasattr(self, "_out_row"):
+            self._out_row.setVisible(bool(expanded))
         cfg = getattr(self, "_compile_config", None)
         if cfg is not None:
             cfg.updateGeometry()
@@ -1340,9 +1349,9 @@ class MainWindow(QMainWindow):
         if self._env_hint_lbl is None:
             return
         if self._env_ready:
-            self._env_hint_lbl.setText("可直接去「2 编译」。需要换机时再用「导出…」打包环境。")
+            self._env_hint_lbl.setText("环境已就绪，可去交叉编译。换机时用「导出…」打环境包给同事。")
         else:
-            self._env_hint_lbl.setText("① 点「下载环境包」→ ②「一键导入」→ ③ 自动检测通过后去「2 编译」。")
+            self._env_hint_lbl.setText("① 下载或自备环境包 → ②「一键导入」→ ③ 就绪后去交叉编译（选目录一键出包）。")
 
     def _track_action(self, btn: QWidget, *, keep_when_busy: bool = False) -> QWidget:
         self._action_btns.append(btn)
@@ -1819,6 +1828,8 @@ class MainWindow(QMainWindow):
         if not values:
             self.build_combo.setEditText("")
             self.build_combo.blockSignals(False)
+            if hasattr(self, "_build_row"):
+                self._build_row.setVisible(False)
             return
         if cur not in values:
             cur = values[0]
@@ -1827,6 +1838,9 @@ class MainWindow(QMainWindow):
         self._build_file = cur
         self._parse_build_combo()
         self._reset_out_dir_if_foreign()
+        # 仅当有多个候选时才让用户选，否则自动用第一个并藏起来
+        if hasattr(self, "_build_row"):
+            self._build_row.setVisible(len(values) > 1)
 
     def _parse_build_combo(self) -> tuple[str, str]:
         raw = self.build_combo.currentText().strip() if hasattr(self, "build_combo") else self._build_file
@@ -2363,23 +2377,34 @@ class MainWindow(QMainWindow):
             return
         if not self._env_ready:
             if (
-                QMessageBox.question(self, "环境未就绪", "交叉环境尚未就绪。是否前往「1 环境」导入/检测？")
+                QMessageBox.question(
+                    self,
+                    "环境未就绪",
+                    "本机交叉环境尚未就绪（类似首次需装依赖）。\n是否前往「准备环境」一键导入？",
+                )
                 == QMessageBox.StandardButton.Yes
             ):
                 self._select_step(0)
             return
         proj = self._project_text()
         if not proj or not Path(proj).is_dir():
-            QMessageBox.critical(self, "错误", "请先选择有效的工程目录")
+            QMessageBox.critical(self, "错误", "请先选择有效的源码目录")
             return
+        self._refresh_build_files()
         kind, bfile = self._parse_build_combo()
         if not bfile:
-            QMessageBox.critical(self, "错误", "请选择 .pro 或 CMakeLists.txt")
+            QMessageBox.critical(
+                self,
+                "错误",
+                "该目录下未找到 .pro 或 CMakeLists.txt。\n请确认选的是工程根目录。",
+            )
             return
+        # 主按钮语义：交叉编译并打包；高级里若关掉打包则尊重
+        do_bundle = bool(self._do_bundle)
         self._persist()
         jobs.begin()
-        self._set_busy(True, "交叉编译中…")
-        self._append_log("==== 开始编译 ====")
+        self._set_busy(True, "交叉编译并打包…")
+        self._append_log("==== 开始交叉编译并打包 ====")
 
         def work() -> None:
             code = buildmod.build(
@@ -2389,7 +2414,7 @@ class MainWindow(QMainWindow):
                 app_name=self._app_name,
                 out_bin=self._out_bin,
                 jobs=int(self._jobs_n or 0),
-                do_bundle=bool(self._do_bundle),
+                do_bundle=do_bundle,
                 plugins=self._plugins,
                 extra_pkgconfig=self._extra_pkg,
                 extra_copy=self._extra_copy,
@@ -2422,7 +2447,7 @@ class MainWindow(QMainWindow):
         else:
             self._fill_share_from_project()
             out = self.ed_share_dir.text().strip() or self._out_dir_text()
-        tip = "编译成功。"
+        tip = "完成。"
         if out:
             tip += f"\n产物目录：\n{out}"
             try:
@@ -2431,9 +2456,9 @@ class MainWindow(QMainWindow):
                     tip += f"\n运行包：{tars[-1].name}"
             except OSError:
                 pass
-        tip += "\n\n是否前往「3 共享」启动下载服务？"
-        if QMessageBox.question(self, "编译成功", tip) == QMessageBox.StandardButton.Yes:
-            self._select_step(2)
+        tip += "\n\n打开产物文件夹？"
+        if QMessageBox.question(self, "交叉编译成功", tip) == QMessageBox.StandardButton.Yes:
+            self._open_out()
 
     def _open_out(self) -> None:
         out = self._out_dir_text()

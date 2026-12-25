@@ -31,7 +31,7 @@ if (-not $gitHash) { $gitHash = "nogit" }
 $verFile = Join-Path $root "crosskit\app_version.py"
 $nl = [char]10
 $verBody = '"""App version (BUILD rewritten by build_exe.ps1)."""' + $nl + $nl +
-  'VERSION = "1.2.0"' + $nl +
+  'VERSION = "1.3.0"' + $nl +
   ('BUILD = "{0}+{1}"' -f $verDate, $gitHash) + $nl
 [System.IO.File]::WriteAllText($verFile, $verBody, [System.Text.UTF8Encoding]::new($false))
 
